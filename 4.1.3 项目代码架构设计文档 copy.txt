@@ -1,0 +1,96 @@
+4.1.3 项目代码架构设计文档
+
+一、范围（仅包含以下页面/功能）
+- 首页
+- 文件转换
+- 图片压缩
+- 图片裁剪
+- 图片格式转换
+- 图片水印
+
+二、是否需要后端（按功能判断）
+- 首页：不需要后端（静态页面/前端渲染）
+- 文件转换：需要后端（原因：涉及 PDF/Docx/压缩包等复杂格式转换，浏览器端难以稳定实现）
+- 图片压缩：不需要后端（浏览器 Canvas/WebAssembly 可完成）
+- 图片裁剪：不需要后端（浏览器 Canvas 可完成）
+- 图片格式转换：不需要后端（常见 PNG/JPG/WebP/AVIF 可在浏览器端完成；SVG 仅提供有限支持）
+- 图片水印：不需要后端（浏览器 Canvas 可完成）
+
+三、总体架构（简单版）
+- 前端：单页应用或多页静态站点，所有“图片类”处理在浏览器端完成；与后端仅在“文件转换”时交互。
+- 后端：仅一个轻量服务（Convert Service），负责通用文件转换与结果临时存储。
+- 通信：HTTPS + JSON/Multipart；跨域仅允许前端域名。
+
+四、前端设计（简要）
+- 公共模块：
+  - 导航（Header/Nav/Footer）
+  - 上传组件（Uploader）
+  - 进度与结果组件（ProgressQueue/ResultList）
+  - 提示与确认（Toast/Modal）
+- 页面要点：
+  - 首页：功能入口卡片、搜索、流程/优势、公告/FAQ。
+  - 文件转换：上传 → 目标格式选择 → 参数 → 提交转换 → 轮询结果/下载。
+  - 图片压缩：上传 → 预览网格 → 质量滑块/输出格式 → 压缩 → 下载。
+  - 图片裁剪：上传 → 画布裁剪框/比例预设/旋转缩放 → 预览 → 导出。
+  - 图片格式转换：上传 → 目标格式/质量/背景色 → 转换 → 下载。
+  - 图片水印：上传 → 文字/图片水印配置 → 预览 → 应用 → 下载。
+- 图片处理实现建议（可选）：WebAssembly/Canvas + Web Worker；如需最简实现，可先在主线程完成。
+
+五、后端（仅文件转换）设计（简要）
+- 技术栈（任选其一，保持简单）：Node.js + Express / Python + FastAPI（实现单一服务即可）。
+- 核心接口：
+  - POST /api/convert
+    - 请求：multipart/form-data { file, targetFormat, options? }
+    - 响应：{ jobId }（简化为异步）
+  - GET /api/convert/:jobId
+    - 响应：{ status: pending|processing|done|failed, downloadUrl? , error? }
+  - GET /api/download/:fileId
+    - 响应：文件流（结果文件，临时有效）
+- 处理流程：接收上传 → 放入队列（可内存队列）→ 调用转换器 → 生成结果文件 → 提供下载地址 → 定期清理。
+- 存储：本地临时目录（uploads/ 与 outputs/），TTL 自动清理（例如 30 分钟）。
+- 简单约束：最大文件大小（例如 50MB）、白名单格式、基础并发限制。
+
+六、部署（简要）
+- 前端：任意静态托管（CDN/静态空间）。
+- 后端：单实例部署（同一台主机即可），开启 CORS 白名单为前端域名。
+
+七、错误与空状态（简要）
+- 前端对上传失败、转换失败、网络异常提供清晰提示与重试。
+- 后端返回明确错误码与可读信息；清理过期任务返回 404/410。
+
+说明：目录结构见文件《4.1.3 网站目录结构.txt》。
+
+四（补充）、前端技术架构
+- 技术栈（二选一，保持简单）：
+  - React + Vite + TypeScript + React Router + Zustand（或 Redux Toolkit）+ Tailwind CSS（或 Ant Design）
+  - Vue 3 + Vite + TypeScript + Vue Router + Pinia + Tailwind CSS（或 Element Plus）
+- 路由（SPA 建议）：
+  - /            → 首页
+  - /convert     → 文件转换
+  - /image/compress  → 图片压缩
+  - /image/crop      → 图片裁剪
+  - /image/format    → 图片格式转换
+  - /image/watermark → 图片水印
+- 目录映射：与《4.1.3 网站目录结构.txt》一致（pages/*、components/*、services/*、workers/*、utils/*）。
+- 状态管理：
+  - 页面内用本地状态；全局状态仅存放：主题、最近使用、转换任务（jobId）映射、通用提示。
+  - 持久化：仅将“最近使用/偏好设置”存 LocalStorage，其余运行时数据存内存。
+- API 服务（仅文件转换）：
+  - 在 services/api.ts 里封装 fetch（baseURL、超时、错误统一处理）；其余页面不调用后端。
+  - 错误统一 Toast 提示；重试由用户手动触发。
+- 前端图片处理：
+  - 基于 Canvas API 实现裁剪/压缩/加水印/格式转换；必要时使用 Web Worker 分担计算。
+  - 可选：引入通用 WebAssembly 编解码库（如 Squoosh codecs）提升 JPG/WebP/AVIF 效果；非必需。
+- 文件与隐私：
+  - 所有图片类操作均在本地内存/Blob 对象中完成；除“文件转换”外不上传服务器。
+  - 导出通过浏览器下载；不做服务器持久化。
+- 性能与体验：
+  - 路由级代码分割；大体积编解码库按需加载。
+  - 使用 createImageBitmap/OffscreenCanvas（可用则启用）以提升解码与绘制性能。
+  - 大图保护：对超过阈值的像素总量给出提示并建议缩放后再处理。
+- 可访问性与多语言（可选）：
+  - 基础键盘操作支持（如裁剪框移动/缩放）；组件提供可读标签。
+  - i18n 采用简单字典方案；默认中文即可，后续可扩展。
+- 质量与构建：
+  - ESLint + Prettier 基本校验；Vite 构建；开发命令：dev/build/preview。
+  - 环境变量：VITE_API_BASE_URL（指向后端转换服务）。

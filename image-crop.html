@@ -1,0 +1,562 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>图片裁剪 - 在线文件与图片工具</title>
+  <meta name="description" content="自由裁剪图片，支持比例预设、旋转翻转，实时预览效果。" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 120'%3E%3Crect width='120' height='120' rx='16' fill='%230ea5e9'/%3E%3Cpath d='M36 76h48M36 60h48M36 44h48' stroke='white' stroke-width='10' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: {50:'#eff6ff',100:'#dbeafe',200:'#bfdbfe',300:'#93c5fd',400:'#60a5fa',500:'#3b82f6',600:'#2563eb',700:'#1d4ed8',800:'#1e40af',900:'#1e3a8a'}
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    .crop-container { position: relative; overflow: hidden; }
+    .crop-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); }
+    .crop-box { position: absolute; border: 2px solid #fff; box-shadow: 0 0 0 9999px rgba(0,0,0,0.5); cursor: move; }
+    .crop-handle { position: absolute; width: 10px; height: 10px; background: #fff; border: 1px solid #3b82f6; cursor: pointer; }
+    .crop-handle.nw { top: -5px; left: -5px; cursor: nw-resize; }
+    .crop-handle.ne { top: -5px; right: -5px; cursor: ne-resize; }
+    .crop-handle.sw { bottom: -5px; left: -5px; cursor: sw-resize; }
+    .crop-handle.se { bottom: -5px; right: -5px; cursor: se-resize; }
+    .crop-handle.n { top: -5px; left: 50%; transform: translateX(-50%); cursor: n-resize; }
+    .crop-handle.s { bottom: -5px; left: 50%; transform: translateX(-50%); cursor: s-resize; }
+    .crop-handle.w { left: -5px; top: 50%; transform: translateY(-50%); cursor: w-resize; }
+    .crop-handle.e { right: -5px; top: 50%; transform: translateY(-50%); cursor: e-resize; }
+  </style>
+</head>
+<body class="bg-gray-50 text-gray-800">
+  <!-- Header -->
+  <header class="sticky top-0 z-30 backdrop-blur bg-white/70 border-b border-gray-200">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+      <a href="index.html" class="flex items-center gap-2">
+        <span class="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-brand-600 text-white font-bold">UI</span>
+        <span class="text-lg font-semibold">在线文件与图片工具</span>
+      </a>
+      <nav class="hidden md:flex items-center gap-6 text-sm">
+        <a href="index.html#features" class="hover:text-brand-600">功能</a>
+        <a href="#" class="text-brand-600 font-medium">图片裁剪</a>
+      </nav>
+      <div class="md:hidden"></div>
+    </div>
+  </header>
+
+  <main>
+    <section class="py-8">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="grid lg:grid-cols-4 gap-6 items-start">
+          <!-- Main canvas area -->
+          <div class="lg:col-span-3">
+            <div class="p-6 rounded-2xl border bg-white shadow-sm">
+              <h1 class="text-2xl font-bold">图片裁剪</h1>
+              <p class="text-sm text-gray-600 mt-1">自由裁剪图片，支持比例预设、旋转翻转，实时预览效果。所有处理在浏览器端完成，保护隐私。</p>
+
+              <!-- Uploader -->
+              <div id="uploadSection" class="mt-5 border-2 border-dashed rounded-xl p-10 text-center bg-gray-50 hover:bg-gray-100 transition cursor-pointer">
+                <div class="mx-auto h-12 w-12 rounded-full bg-brand-50 text-brand-600 grid place-items-center mb-3">📷</div>
+                <p class="mb-2">拖拽图片到此处，或点击选择</p>
+                <input id="fileInput" type="file" accept="image/*" class="hidden" />
+                <button id="btnBrowse" class="px-4 py-2 rounded-md bg-brand-600 text-white hover:bg-brand-700">选择图片</button>
+                <p class="mt-2 text-xs text-gray-500">支持 JPG、PNG、WebP、GIF 等格式</p>
+              </div>
+
+              <!-- Crop Canvas -->
+              <div id="cropSection" class="mt-5 hidden">
+                <div class="crop-container bg-gray-100 rounded-lg overflow-hidden" style="max-height: 500px;">
+                  <img id="cropImage" class="max-w-full h-auto" alt="裁剪图片">
+                  <div id="cropOverlay" class="crop-overlay hidden">
+                    <div id="cropBox" class="crop-box">
+                      <div class="crop-handle nw"></div>
+                      <div class="crop-handle ne"></div>
+                      <div class="crop-handle sw"></div>
+                      <div class="crop-handle se"></div>
+                      <div class="crop-handle n"></div>
+                      <div class="crop-handle s"></div>
+                      <div class="crop-handle w"></div>
+                      <div class="crop-handle e"></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Control panel -->
+          <div class="space-y-6">
+            <!-- Aspect Ratio -->
+            <div class="p-6 rounded-2xl border bg-white shadow-sm">
+              <h3 class="text-base font-semibold mb-4">裁剪比例</h3>
+              <div class="space-y-2">
+                <button class="aspect-ratio-btn w-full px-3 py-2 rounded-md border text-left hover:bg-gray-50" data-ratio="free">
+                  <div class="font-medium">自由比例</div>
+                  <div class="text-xs text-gray-500">任意尺寸</div>
+                </button>
+                <button class="aspect-ratio-btn w-full px-3 py-2 rounded-md border text-left hover:bg-gray-50" data-ratio="1:1">
+                  <div class="font-medium">正方形 (1:1)</div>
+                  <div class="text-xs text-gray-500">头像、图标</div>
+                </button>
+                <button class="aspect-ratio-btn w-full px-3 py-2 rounded-md border text-left hover:bg-gray-50" data-ratio="4:3">
+                  <div class="font-medium">标准 (4:3)</div>
+                  <div class="text-xs text-gray-500">传统照片</div>
+                </button>
+                <button class="aspect-ratio-btn w-full px-3 py-2 rounded-md border text-left hover:bg-gray-50" data-ratio="16:9">
+                  <div class="font-medium">宽屏 (16:9)</div>
+                  <div class="text-xs text-gray-500">视频、横幅</div>
+                </button>
+                <button class="aspect-ratio-btn w-full px-3 py-2 rounded-md border text-left hover:bg-gray-50" data-ratio="3:2">
+                  <div class="font-medium">照片 (3:2)</div>
+                  <div class="text-xs text-gray-500">相机照片</div>
+                </button>
+              </div>
+            </div>
+
+            <!-- Transform Controls -->
+            <div class="p-6 rounded-2xl border bg-white shadow-sm">
+              <h3 class="text-base font-semibold mb-4">变换控制</h3>
+              <div class="space-y-4">
+                <div>
+                  <label class="block text-sm font-medium mb-2">旋转</label>
+                  <div class="flex gap-2">
+                    <button id="rotateLeft" class="flex-1 px-3 py-2 rounded-md border hover:bg-gray-50 text-sm">↶ 90°</button>
+                    <button id="rotateRight" class="flex-1 px-3 py-2 rounded-md border hover:bg-gray-50 text-sm">↷ 90°</button>
+                  </div>
+                </div>
+                <div>
+                  <label class="block text-sm font-medium mb-2">翻转</label>
+                  <div class="flex gap-2">
+                    <button id="flipH" class="flex-1 px-3 py-2 rounded-md border hover:bg-gray-50 text-sm">↔ 水平</button>
+                    <button id="flipV" class="flex-1 px-3 py-2 rounded-md border hover:bg-gray-50 text-sm">↕ 垂直</button>
+                  </div>
+                </div>
+                <div>
+                  <label class="block text-sm font-medium mb-2">缩放</label>
+                  <input id="zoomSlider" type="range" min="50" max="200" value="100" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer">
+                  <div class="flex justify-between text-xs text-gray-500 mt-1">
+                    <span>50%</span>
+                    <span id="zoomValue">100%</span>
+                    <span>200%</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Actions -->
+            <div class="p-6 rounded-2xl border bg-white shadow-sm">
+              <h3 class="text-base font-semibold mb-4">操作</h3>
+              <div class="space-y-3">
+                <button id="btnCrop" class="w-full px-4 py-2 rounded-md bg-brand-600 text-white hover:bg-brand-700 disabled:opacity-50 disabled:cursor-not-allowed" disabled>应用裁剪</button>
+                <button id="btnReset" class="w-full px-4 py-2 rounded-md border bg-white hover:bg-gray-50">重置</button>
+                <button id="btnClear" class="w-full px-4 py-2 rounded-md border bg-white hover:bg-gray-50">清空</button>
+              </div>
+            </div>
+
+            <!-- Shortcuts -->
+            <div class="p-6 rounded-2xl border bg-white shadow-sm">
+              <h3 class="text-base font-semibold mb-4">快捷键</h3>
+              <div class="text-sm text-gray-600 space-y-2">
+                <div class="flex justify-between">
+                  <span>拖拽移动</span>
+                  <span class="text-gray-400">鼠标拖拽</span>
+                </div>
+                <div class="flex justify-between">
+                  <span>调整大小</span>
+                  <span class="text-gray-400">拖拽边角</span>
+                </div>
+                <div class="flex justify-between">
+                  <span>旋转</span>
+                  <span class="text-gray-400">R / L</span>
+                </div>
+                <div class="flex justify-between">
+                  <span>重置</span>
+                  <span class="text-gray-400">Esc</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Preview Section -->
+        <div class="mt-8">
+          <h2 class="text-lg font-semibold mb-4">预览效果</h2>
+          <div id="previewSection" class="hidden">
+            <div class="bg-white rounded-lg border p-4 inline-block">
+              <img id="previewImage" class="max-w-full h-auto" alt="预览图片">
+            </div>
+            <div class="mt-4">
+              <button id="btnDownload" class="px-4 py-2 rounded-md bg-brand-600 text-white hover:bg-brand-700">下载图片</button>
+            </div>
+          </div>
+          <div id="noPreview" class="text-center py-12 text-gray-500">
+            <p>上传图片并裁剪后即可看到预览效果</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="py-10 border-t bg-gray-50">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-sm text-gray-500">
+      <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <p>© <span id="year"></span> 在线文件与图片工具</p>
+        <div class="flex items-center gap-4">
+          <a href="index.html#feedback" class="hover:text-gray-700">反馈</a>
+          <a href="index.html#footer" class="hover:text-gray-700">使用条款</a>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    const state = {
+      originalImage: null,
+      cropImage: null,
+      cropBox: { x: 0, y: 0, width: 0, height: 0 },
+      aspectRatio: 'free',
+      rotation: 0,
+      scaleX: 1,
+      scaleY: 1,
+      zoom: 1,
+      isDragging: false,
+      isResizing: false,
+      resizeHandle: null,
+      dragStart: { x: 0, y: 0 }
+    };
+
+    // DOM elements
+    const uploadSection = document.getElementById('uploadSection');
+    const cropSection = document.getElementById('cropSection');
+    const fileInput = document.getElementById('fileInput');
+    const btnBrowse = document.getElementById('btnBrowse');
+    const cropImage = document.getElementById('cropImage');
+    const cropOverlay = document.getElementById('cropOverlay');
+    const cropBox = document.getElementById('cropBox');
+    const btnCrop = document.getElementById('btnCrop');
+    const btnReset = document.getElementById('btnReset');
+    const btnClear = document.getElementById('btnClear');
+    const btnDownload = document.getElementById('btnDownload');
+    const previewSection = document.getElementById('previewSection');
+    const noPreview = document.getElementById('noPreview');
+    const previewImage = document.getElementById('previewImage');
+    const zoomSlider = document.getElementById('zoomSlider');
+    const zoomValue = document.getElementById('zoomValue');
+
+    function updateZoomDisplay() {
+      zoomValue.textContent = zoomSlider.value + '%';
+    }
+
+    function updateAspectRatioButtons() {
+      document.querySelectorAll('.aspect-ratio-btn').forEach(btn => {
+        btn.classList.remove('border-brand-600', 'bg-brand-50', 'text-brand-700');
+        if (btn.dataset.ratio === state.aspectRatio) {
+          btn.classList.add('border-brand-600', 'bg-brand-50', 'text-brand-700');
+        }
+      });
+    }
+
+    function getAspectRatioValue(ratio) {
+      switch (ratio) {
+        case '1:1': return 1;
+        case '4:3': return 4/3;
+        case '16:9': return 16/9;
+        case '3:2': return 3/2;
+        default: return null;
+      }
+    }
+
+    function updateCropBox() {
+      const rect = cropImage.getBoundingClientRect();
+      const aspectRatio = getAspectRatioValue(state.aspectRatio);
+      
+      let width = Math.min(rect.width * 0.8, 300);
+      let height = width;
+      
+      if (aspectRatio) {
+        if (aspectRatio > 1) {
+          width = Math.min(rect.width * 0.8, 400);
+          height = width / aspectRatio;
+        } else {
+          height = Math.min(rect.height * 0.8, 300);
+          width = height * aspectRatio;
+        }
+      }
+      
+      const x = (rect.width - width) / 2;
+      const y = (rect.height - height) / 2;
+      
+      state.cropBox = { x, y, width, height };
+      
+      cropBox.style.left = x + 'px';
+      cropBox.style.top = y + 'px';
+      cropBox.style.width = width + 'px';
+      cropBox.style.height = height + 'px';
+    }
+
+    function applyCrop() {
+      if (!state.originalImage) return;
+
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      
+      const rect = cropImage.getBoundingClientRect();
+      const scaleX = state.originalImage.naturalWidth / rect.width;
+      const scaleY = state.originalImage.naturalHeight / rect.height;
+      
+      const cropX = state.cropBox.x * scaleX;
+      const cropY = state.cropBox.y * scaleY;
+      const cropWidth = state.cropBox.width * scaleX;
+      const cropHeight = state.cropBox.height * scaleY;
+      
+      canvas.width = cropWidth;
+      canvas.height = cropHeight;
+      
+      // Apply transformations
+      ctx.save();
+      ctx.translate(canvas.width / 2, canvas.height / 2);
+      ctx.rotate(state.rotation * Math.PI / 180);
+      ctx.scale(state.scaleX, state.scaleY);
+      ctx.drawImage(
+        state.originalImage,
+        cropX, cropY, cropWidth, cropHeight,
+        -cropWidth / 2, -cropHeight / 2, cropWidth, cropHeight
+      );
+      ctx.restore();
+      
+      // Update preview
+      previewImage.src = canvas.toDataURL('image/png');
+      previewSection.classList.remove('hidden');
+      noPreview.classList.add('hidden');
+      
+      // Store canvas for download
+      state.resultCanvas = canvas;
+    }
+
+    function downloadImage() {
+      if (!state.resultCanvas) return;
+      
+      state.resultCanvas.toBlob((blob) => {
+        saveAs(blob, 'cropped-image.png');
+      }, 'image/png');
+    }
+
+    function resetImage() {
+      state.rotation = 0;
+      state.scaleX = 1;
+      state.scaleY = 1;
+      state.zoom = 1;
+      zoomSlider.value = 100;
+      updateZoomDisplay();
+      updateCropBox();
+      applyCrop();
+    }
+
+    function onImageUpload(file) {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const img = new Image();
+        img.onload = () => {
+          state.originalImage = img;
+          cropImage.src = e.target.result;
+          uploadSection.classList.add('hidden');
+          cropSection.classList.remove('hidden');
+          cropOverlay.classList.remove('hidden');
+          btnCrop.disabled = false;
+          
+          // Initialize crop box
+          setTimeout(() => {
+            updateCropBox();
+            applyCrop();
+          }, 100);
+        };
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    // Mouse event handlers for crop box
+    function handleMouseDown(e) {
+      const rect = cropBox.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+      
+      // Check if clicking on resize handle
+      const handle = e.target;
+      if (handle.classList.contains('crop-handle')) {
+        state.isResizing = true;
+        state.resizeHandle = handle.className.split(' ')[1]; // nw, ne, sw, se, n, s, w, e
+      } else {
+        state.isDragging = true;
+      }
+      
+      state.dragStart = { x: e.clientX - state.cropBox.x, y: e.clientY - state.cropBox.y };
+      e.preventDefault();
+    }
+
+    function handleMouseMove(e) {
+      if (!state.isDragging && !state.isResizing) return;
+      
+      const rect = cropImage.getBoundingClientRect();
+      
+      if (state.isDragging) {
+        const newX = e.clientX - state.dragStart.x;
+        const newY = e.clientY - state.dragStart.y;
+        
+        state.cropBox.x = Math.max(0, Math.min(rect.width - state.cropBox.width, newX));
+        state.cropBox.y = Math.max(0, Math.min(rect.height - state.cropBox.height, newY));
+      } else if (state.isResizing) {
+        const aspectRatio = getAspectRatioValue(state.aspectRatio);
+        const handle = state.resizeHandle;
+        
+        let newWidth = state.cropBox.width;
+        let newHeight = state.cropBox.height;
+        let newX = state.cropBox.x;
+        let newY = state.cropBox.y;
+        
+        if (handle.includes('e')) {
+          newWidth = e.clientX - state.cropBox.x;
+        }
+        if (handle.includes('w')) {
+          newWidth = state.cropBox.x + state.cropBox.width - e.clientX;
+          newX = e.clientX;
+        }
+        if (handle.includes('s')) {
+          newHeight = e.clientX - state.cropBox.y;
+        }
+        if (handle.includes('n')) {
+          newHeight = state.cropBox.y + state.cropBox.height - e.clientY;
+          newY = e.clientY;
+        }
+        
+        // Apply aspect ratio constraint
+        if (aspectRatio) {
+          if (handle.includes('e') || handle.includes('w')) {
+            newHeight = newWidth / aspectRatio;
+          } else {
+            newWidth = newHeight * aspectRatio;
+          }
+        }
+        
+        // Apply constraints
+        newWidth = Math.max(50, Math.min(rect.width - newX, newWidth));
+        newHeight = Math.max(50, Math.min(rect.height - newY, newHeight));
+        
+        state.cropBox = { x: newX, y: newY, width: newWidth, height: newHeight };
+      }
+      
+      cropBox.style.left = state.cropBox.x + 'px';
+      cropBox.style.top = state.cropBox.y + 'px';
+      cropBox.style.width = state.cropBox.width + 'px';
+      cropBox.style.height = state.cropBox.height + 'px';
+      
+      applyCrop();
+    }
+
+    function handleMouseUp() {
+      state.isDragging = false;
+      state.isResizing = false;
+      state.resizeHandle = null;
+    }
+
+    // Event listeners
+    uploadSection.addEventListener('dragover', e => { 
+      e.preventDefault(); 
+      uploadSection.classList.add('bg-gray-100'); 
+    });
+    uploadSection.addEventListener('dragleave', () => uploadSection.classList.remove('bg-gray-100'));
+    uploadSection.addEventListener('drop', e => { 
+      e.preventDefault(); 
+      uploadSection.classList.remove('bg-gray-100'); 
+      const files = e.dataTransfer.files;
+      if (files.length > 0) onImageUpload(files[0]);
+    });
+
+    btnBrowse.addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', e => {
+      if (e.target.files.length > 0) onImageUpload(e.target.files[0]);
+    });
+
+    // Aspect ratio buttons
+    document.querySelectorAll('.aspect-ratio-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.aspectRatio = btn.dataset.ratio;
+        updateAspectRatioButtons();
+        updateCropBox();
+        applyCrop();
+      });
+    });
+
+    // Transform buttons
+    document.getElementById('rotateLeft').addEventListener('click', () => {
+      state.rotation -= 90;
+      applyCrop();
+    });
+
+    document.getElementById('rotateRight').addEventListener('click', () => {
+      state.rotation += 90;
+      applyCrop();
+    });
+
+    document.getElementById('flipH').addEventListener('click', () => {
+      state.scaleX *= -1;
+      applyCrop();
+    });
+
+    document.getElementById('flipV').addEventListener('click', () => {
+      state.scaleY *= -1;
+      applyCrop();
+    });
+
+    // Zoom slider
+    zoomSlider.addEventListener('input', (e) => {
+      state.zoom = parseInt(e.target.value) / 100;
+      updateZoomDisplay();
+      cropImage.style.transform = `scale(${state.zoom})`;
+    });
+
+    // Action buttons
+    btnCrop.addEventListener('click', applyCrop);
+    btnDownload.addEventListener('click', downloadImage);
+    btnReset.addEventListener('click', resetImage);
+    btnClear.addEventListener('click', () => {
+      state.originalImage = null;
+      state.resultCanvas = null;
+      uploadSection.classList.remove('hidden');
+      cropSection.classList.add('hidden');
+      previewSection.classList.add('hidden');
+      noPreview.classList.remove('hidden');
+      btnCrop.disabled = true;
+    });
+
+    // Crop box mouse events
+    cropBox.addEventListener('mousedown', handleMouseDown);
+    document.addEventListener('mousemove', handleMouseMove);
+    document.addEventListener('mouseup', handleMouseUp);
+
+    // Keyboard shortcuts
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'r' || e.key === 'R') {
+        state.rotation += 90;
+        applyCrop();
+      } else if (e.key === 'l' || e.key === 'L') {
+        state.rotation -= 90;
+        applyCrop();
+      } else if (e.key === 'Escape') {
+        resetImage();
+      }
+    });
+
+    // Initialize
+    updateZoomDisplay();
+    updateAspectRatioButtons();
+    document.getElementById('year').textContent = new Date().getFullYear();
+  </script>
+</body>
+</html>
